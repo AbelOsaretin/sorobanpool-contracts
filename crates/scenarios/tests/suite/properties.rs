@@ -42,9 +42,10 @@ proptest! {
             }
         }
 
-        c.advance(3 * DAY);
-        // A commit that reaches `max_units` fills the pool, so there is nothing left to close.
+        // A commit that reaches `max_units` fills the pool, so there is nothing left to close, and waiting
+        // until the fill deadline would let the supplier's accept window run out.
         if c.gb.pool(&pool).state == PoolState::Open {
+            c.advance(3 * DAY);
             c.gb.close(&pool);
         }
         // after close
@@ -106,9 +107,10 @@ proptest! {
             // never more than units * tier-1 price
             prop_assert!(cm.paid <= cm.units as i128 * USDC);
         }
-        c.advance(3 * DAY);
-        // A commit that reaches `max_units` fills the pool, so there is nothing left to close.
+        // A commit that reaches `max_units` fills the pool, so there is nothing left to close, and waiting
+        // until the fill deadline would let the supplier's accept window run out.
         if c.gb.pool(&pool).state == PoolState::Open {
+            c.advance(3 * DAY);
             c.gb.close(&pool);
         }
         let p = c.gb.pool(&pool);
