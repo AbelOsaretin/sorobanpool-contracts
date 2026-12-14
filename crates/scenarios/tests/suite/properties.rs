@@ -43,7 +43,10 @@ proptest! {
         }
 
         c.advance(3 * DAY);
-        c.gb.close(&pool);
+        // A commit that reaches `max_units` fills the pool, so there is nothing left to close.
+        if c.gb.pool(&pool).state == PoolState::Open {
+            c.gb.close(&pool);
+        }
         // after close
         assert_invariant!(c, &pool);
 
@@ -104,7 +107,10 @@ proptest! {
             prop_assert!(cm.paid <= cm.units as i128 * USDC);
         }
         c.advance(3 * DAY);
-        c.gb.close(&pool);
+        // A commit that reaches `max_units` fills the pool, so there is nothing left to close.
+        if c.gb.pool(&pool).state == PoolState::Open {
+            c.gb.close(&pool);
+        }
         let p = c.gb.pool(&pool);
         prop_assert_eq!(c.bal(&c.gb.address), paid_total);
 

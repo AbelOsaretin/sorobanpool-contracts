@@ -35,6 +35,9 @@ Pidgin = "Pidgin"
 Naira = "Naira"
 naira = "naira"
 NGN = "NGN"
+# National Identification Number
+NIN = "NIN"
+Nin = "Nin"
 
 [files]
 extend-exclude = [
