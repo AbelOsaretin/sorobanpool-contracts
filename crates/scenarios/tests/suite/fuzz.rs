@@ -2,6 +2,7 @@
 //! no token is created or destroyed, the escrow contract holds exactly what it records, and rejected calls fail
 //! with a typed contract error, never a host panic.
 use proptest::prelude::*;
+use proptest::test_runner::{Config, RngSeed};
 use scenarios::*;
 use soroban_sdk::testutils::Events as _;
 use soroban_sdk::{symbol_short, xdr, Address, Symbol, TryFromVal};
@@ -29,6 +30,47 @@ fn escrow_outflow_destinations(c: &Ctx, gb_id: &Address) -> Vec<Address> {
         }
     }
     out
+}
+
+/// The text shown under a failing fuzz test: the seed, then the command that replays it.
+fn seed_banner(seed: u64, cases: u32, test: &str) -> String {
+    format!(
+        "fuzz seed: {seed}\nreplay with: {}",
+        replay_command(seed, cases, test)
+    )
+}
+
+/// One-line command that replays a fuzz run exactly: same seed, same case count, same test.
+fn replay_command(seed: u64, cases: u32, test: &str) -> String {
+    format!(
+        "PROPTEST_RNG_SEED={seed} FUZZ_CASES={cases} cargo test -p scenarios --test main {test}"
+    )
+}
+
+/// The seed for this run: `PROPTEST_RNG_SEED` when set (to replay a failure), otherwise fresh entropy.
+fn run_seed() -> u64 {
+    if let Some(seed) = std::env::var("PROPTEST_RNG_SEED")
+        .ok()
+        .and_then(|s| s.parse().ok())
+    {
+        return seed;
+    }
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
+}
+
+/// Proptest config with an explicit seed. The seed and replay command go to stderr, which the test harness shows
+/// only when the test fails, so a red run always ends with something to copy and paste.
+fn fuzz_config(test: &str, default_cases: u32) -> Config {
+    let (seed, cases) = (run_seed(), fuzz_cases(default_cases));
+    eprintln!("{}", seed_banner(seed, cases, test));
+    Config {
+        cases,
+        rng_seed: RngSeed::Fixed(seed),
+        ..Config::default()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -61,7 +103,7 @@ fn typed<T, E: std::fmt::Debug, C: std::fmt::Debug>(
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(fuzz_cases(40)))]
+    #![proptest_config(fuzz_config("random_sequences_conserve_tokens_and_fail_cleanly", 40))]
 
     #[test]
     fn random_sequences_conserve_tokens_and_fail_cleanly(ops in proptest::collection::vec(op(), 1..25), received_pct in 0u32..=100) {
@@ -123,7 +165,7 @@ proptest! {
 // that run the pool to completion (Settled, Expired, or Failed).
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(fuzz_cases(30)))]
+    #![proptest_config(fuzz_config("escrow_only_pays_allowed_destinations", 30))]
 
     #[test]
     fn escrow_only_pays_allowed_destinations(
@@ -254,5 +296,40 @@ fn early_filled_pool_past_accept_window_is_refunded() {
     assert_eq!(
         (c.bal(&a), c.bal(&b), c.bal(&c.gb.address)),
         (1_000 * USDC, 1_000 * USDC, 0)
+    );
+}
+
+/// Force a failing property and check the report carries everything needed to replay it.
+#[test]
+fn failing_run_reports_seed_and_replay_command() {
+    use proptest::test_runner::{TestError, TestRunner};
+    let run = |seed| {
+        let config = Config {
+            cases: 8,
+            rng_seed: RngSeed::Fixed(seed),
+            failure_persistence: None,
+            ..Config::default()
+        };
+        TestRunner::new(config).run(&(0u32..100), |n| {
+            prop_assert!(n > 100, "forced failure at {n}");
+            Ok(())
+        })
+    };
+    let first = run(42);
+    assert!(matches!(first, Err(TestError::Fail(..))));
+
+    let banner = seed_banner(42, 8, "some_test");
+    assert!(banner.contains("fuzz seed: 42"), "{banner}");
+    assert!(
+        banner.contains(
+            "PROPTEST_RNG_SEED=42 FUZZ_CASES=8 cargo test -p scenarios --test main some_test"
+        ),
+        "{banner}"
+    );
+
+    // The same seed regenerates the same failure, which is what makes the command a replay.
+    assert_eq!(
+        first.unwrap_err().to_string(),
+        run(42).unwrap_err().to_string()
     );
 }

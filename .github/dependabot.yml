@@ -11,7 +11,12 @@ updates:
         patterns:
           - "soroban-sdk*"
           - "stellar-accounts*"
+  # Actions are pinned to commit SHAs (with the version in a trailing comment); Dependabot bumps both together.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
