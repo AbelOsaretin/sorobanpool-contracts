@@ -35,6 +35,25 @@ pub fn mul_div_floor(a: i128, b: i128, c: i128) -> Option<i128> {
     a.checked_mul(b)?.checked_div(c)
 }
 
+/// `a * b / c` rounded up, for non-negative `a * b` and positive `c`.
+///
+/// Always within one unit of `mul_div_floor` for the same inputs.
+pub fn mul_div_ceil(a: i128, b: i128, c: i128) -> Option<i128> {
+    if c <= 0 {
+        return None;
+    }
+    let product = a.checked_mul(b)?;
+    if product < 0 {
+        return None;
+    }
+    let floor = product / c;
+    if product % c == 0 {
+        Some(floor)
+    } else {
+        floor.checked_add(1)
+    }
+}
+
 pub fn bp_of(amount: i128, bp: u32) -> Option<i128> {
     mul_div_floor(amount, bp as i128, BPS_DENOMINATOR as i128)
 }
@@ -150,6 +169,8 @@ pub fn validate_tiers_slice(tiers: &[Tier], moq: u32, max_units: u32) -> bool {
 #[cfg(test)]
 mod test {
     use super::*;
+    use proptest::prelude::*;
+    use proptest::test_runner::{RngAlgorithm, RngSeed};
     use soroban_sdk::{vec, Env};
 
     fn tiers(env: &Env) -> Vec<Tier> {
@@ -168,6 +189,122 @@ mod test {
                 unit_price: 80,
             },
         ]
+    }
+
+    /// Fixed seed so every CI run explores the same cases and failures reproduce.
+    const PROP_SEED: u64 = 0x5eed_0353;
+
+    fn prop_config() -> ProptestConfig {
+        ProptestConfig {
+            cases: 512,
+            rng_algorithm: RngAlgorithm::ChaCha,
+            rng_seed: RngSeed::Fixed(PROP_SEED),
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    proptest! {
+        #![proptest_config(prop_config())]
+
+        #[test]
+        fn floor_le_ceil_and_differ_by_at_most_one(
+            a in 0i128..=i64::MAX as i128,
+            b in 0i128..=i64::MAX as i128,
+            c in 1i128..=i64::MAX as i128,
+        ) {
+            let floor = mul_div_floor(a, b, c).unwrap();
+            let ceil = mul_div_ceil(a, b, c).unwrap();
+            prop_assert!(floor <= ceil);
+            prop_assert!(ceil - floor <= 1);
+            // They agree exactly when the division is exact.
+            prop_assert_eq!(floor == ceil, (a * b) % c == 0);
+        }
+
+        #[test]
+        fn floor_and_ceil_agree_on_overflow_and_zero_divisor(
+            a in any::<i128>(),
+            b in any::<i128>(),
+            c in any::<i128>(),
+        ) {
+            if c == 0 {
+                prop_assert_eq!(mul_div_floor(a, b, c), None);
+            }
+            if a.checked_mul(b).is_none() {
+                prop_assert_eq!(mul_div_floor(a, b, c), None);
+                prop_assert_eq!(mul_div_ceil(a, b, c), None);
+            }
+        }
+
+        #[test]
+        fn bp_split_parts_sum_to_the_whole(
+            gross in 0i128..=i64::MAX as i128,
+            platform_bp in 0u32..=BPS_DENOMINATOR,
+            organizer_split in 0u32..=BPS_DENOMINATOR,
+        ) {
+            // Organizer fee is carved out of whatever the platform fee leaves.
+            let organizer_bp = organizer_split % (BPS_DENOMINATOR - platform_bp + 1);
+            let fee_bp = platform_bp + organizer_bp;
+            let supplier = round_supplier_payable(gross, fee_bp).unwrap();
+            let platform = bp_of(gross, platform_bp).unwrap();
+            let organizer = bp_of(gross, organizer_bp).unwrap();
+            let dust = gross - (supplier + platform + organizer);
+            // Parts plus the escrow dust are the whole; each floor loses < 1 unit.
+            prop_assert!((0..=2).contains(&dust), "dust {} out of range", dust);
+            prop_assert_eq!(supplier + platform + organizer + dust, gross);
+        }
+
+        #[test]
+        fn bp_of_never_exceeds_amount_and_is_monotone(
+            amount in 0i128..=i64::MAX as i128,
+            lo in 0u32..=BPS_DENOMINATOR,
+            hi in 0u32..=BPS_DENOMINATOR,
+        ) {
+            let (lo, hi) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+            let a = bp_of(amount, lo).unwrap();
+            let b = bp_of(amount, hi).unwrap();
+            prop_assert!(a <= b);
+            prop_assert!(b <= amount);
+        }
+
+        #[test]
+        fn refund_plus_payable_equals_paid(
+            payable in 0i128..=i64::MAX as i128,
+            extra in 0i128..=i64::MAX as i128,
+        ) {
+            let paid = payable + extra;
+            let refund = round_member_refund(paid, payable).unwrap();
+            prop_assert!(refund >= 0);
+            prop_assert_eq!(refund + payable, paid);
+        }
+
+        #[test]
+        fn cumulative_alloc_parts_sum_to_received(
+            units in proptest::collection::vec(1u32..=10_000, 1..40),
+            received_pct in 0u32..=100,
+        ) {
+            let total: u32 = units.iter().sum();
+            let received = (u64::from(total) * u64::from(received_pct) / 100) as u32;
+            let mut cum = 0u32;
+            let mut sum = 0u64;
+            for u in &units {
+                let alloc = cumulative_alloc(cum, *u, received, total).unwrap();
+                prop_assert!(alloc <= *u, "allocation {} exceeds units {}", alloc, u);
+                sum += u64::from(alloc);
+                cum += u;
+            }
+            prop_assert_eq!(sum, u64::from(received));
+        }
+    }
+
+    #[test]
+    fn mul_div_ceil_rejects_bad_inputs() {
+        assert_eq!(mul_div_ceil(10, 3, 4), Some(8));
+        assert_eq!(mul_div_ceil(10, 4, 4), Some(10));
+        assert_eq!(mul_div_ceil(1, 1, 0), None);
+        assert_eq!(mul_div_ceil(1, 1, -1), None);
+        assert_eq!(mul_div_ceil(-1, 1, 2), None);
+        assert_eq!(mul_div_ceil(i128::MAX, 2, 1), None);
     }
 
     #[test]

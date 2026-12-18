@@ -13,7 +13,12 @@ jobs:
           toolchain: 1.98.1
           components: rustfmt, clippy
           targets: wasm32v1-none
+      # Caches ~/.cargo/registry, ~/.cargo/git and target/, keyed on Cargo.lock + toolchain.
+      # Only main saves; PRs restore it, so PR runs cannot evict main's entry (see CONTRIBUTING.md).
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Cache stellar-cli
         id: cache-stellar
         uses: actions/cache@v4
@@ -33,6 +38,8 @@ jobs:
       - run: scripts/build.sh
       - name: wasm size report and budget check
         run: python3 scripts/wasm_sizes.py
+      - name: error code uniqueness and ranges
+        run: python3 -m unittest discover -s scripts -p 'test_error_ranges.py'
       - name: validate deployments schema
         run: python3 scripts/validate_deployments.py
       - name: check markdown links
@@ -57,6 +64,17 @@ jobs:
       - uses: actions/checkout@v7
       - uses: crate-ci/typos@master
 
+  unused-deps:
+    name: Unused dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@cargo-machete
+      # Exits non-zero on any finding. A false positive is allow-listed in the crate's
+      # Cargo.toml under [package.metadata.cargo-machete] ignored = [...], with a comment.
+      - name: fail on unused dependencies
+        run: cargo machete
+
   bindings:
     name: Bindings freshness check
     runs-on: ubuntu-latest
@@ -67,6 +85,9 @@ jobs:
           toolchain: 1.98.1
           targets: wasm32v1-none
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: bindings
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Cache stellar-cli
         id: cache-stellar-bindings
         uses: actions/cache@v4
@@ -99,6 +120,9 @@ jobs:
           toolchain: 1.98.1
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: coverage
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@cargo-llvm-cov
       - name: line coverage floor (brief 6.8 asks 90% on group_buy, disputes, supplier_bond)
         run: |
