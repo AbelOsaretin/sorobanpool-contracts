@@ -60,6 +60,31 @@ The table below covers every state-changing function in [`contracts/disputes/src
 | `Open` | `Resolved` | [`resolve`](../contracts/disputes/src/lib.rs) | Arbiter | Dispute is `Open`, caller is active arbiter in `config`. Resolves outcome (`ReleaseToSupplier`, `RefundMember`, `Split`, `RefundPool`). Calls `group_buy.apply_outcome` and refunds or slashes deposit. |
 | `Open` | `TimedOut` | [`timeout`](../contracts/disputes/src/lib.rs) | Anyone | Dispute is `Open`, current time > `created_at + sla_timeout_secs`. Settles in favor of non-defaulting party. |
 
+### Dispute SLA and timeout
+
+Once a dispute is opened, the arbiter has `arbitration_sla_secs` to resolve it. The
+default is 5 days (`contracts/config`, `caps::ARBITRATION_SLA_SECS`). After that,
+anyone may call `timeout`. The call is rejected with `SlaNotReached` until the
+deadline has passed, so the boundary is strict: `timeout` succeeds only when the
+ledger time is after `opened_at + arbitration_sla_secs`.
+
+```mermaid
+flowchart TD
+    A[dispute opened at opened_at] --> B{arbiter resolves before the SLA ends?}
+    B -- yes --> C[resolve applies the arbiter's outcome]
+    B -- no --> D[anyone calls timeout after opened_at + arbitration_sla_secs]
+    D -- opener is the supplier --> E[ReleaseToSupplier: claimed amount goes to the supplier]
+    D -- opener is a member or organizer --> F[RefundMember: claimed units are refunded to the opener]
+```
+
+The timeout always pays out the opener's side. The outcome is recorded in a
+`D_TIMEOUT` event (see [`docs/events.md`](events.md)).
+
+**Note for reviewers.** The disputes table above says a timeout "settles in favor
+of non-defaulting party". The code does not check who defaulted. It pays whichever
+side opened the dispute. Confirm the intended rule before mainnet, and update one
+or the other.
+
 **Dispute-window boundary.** The window opens when the pool reaches `Delivered` and closes at `confirm_deadline = delivered_at + confirm_window_secs` (`perishable_confirm_window_secs` for perishable goods; the same value returned by `group_buy.dispute_deadline`). `open` calls `group_buy.freeze`, which rejects timestamps `>= confirm_deadline` with `DisputeWindowClosed` (342). The boundary is therefore half-open `[delivered_at, confirm_deadline)`: a dispute opened at `confirm_deadline - 1` succeeds, while one opened at `confirm_deadline` fails.
 
 ## Read-only views (`group_buy` and `disputes`)

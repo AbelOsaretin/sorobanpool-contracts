@@ -34,6 +34,21 @@ What is done, what is left, and who owns the parts this repository cannot finish
 - [ ] Native-device testing — only Playwright's mobile emulation has run.
 - [ ] Lighthouse performance/LCP thresholds are measured but not gated in CI (only JS size is); add once a stable CI runner baseline is established.
 
+## Launch parameter sign-off
+
+Launch parameters are set by the admin at deploy time. Two reviewers check the
+live values against the parameter table in [`contracts/config/src/lib.rs`](../contracts/config/src/lib.rs)
+(`Params` and the `caps` module) and the pricing rules in [`docs/pricing-math.md`](pricing-math.md).
+
+- [ ] **Reviewer A** (owner: `____`): checks each value against `Params` and `caps`.
+- [ ] **Reviewer B** (owner: `____`): checks the same values independently, not by copying A.
+- [ ] **Admin** (owner: `____`): confirms the on-chain values match the signed record below.
+
+Record of reviewed values. Fill it in before the deploy, one row per parameter:
+
+| Parameter | Reviewed value | Cap | Reviewer A | Reviewer B | Date |
+|---|---|---|---|---|---|
+
 ## Process
 - [ ] Mainnet pilot plan and go/no-go criteria (brief milestone M7) — a product and business decision, not an engineering one.
 - [ ] Legal/compliance review for handling Nigerian naira payments and KYC data.
