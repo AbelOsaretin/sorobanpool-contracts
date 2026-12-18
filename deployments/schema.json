@@ -1,6 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "SorobanPoolDeployment",
+  "description": "One file per network, named <network>.json. JSON Schema cannot express two further rules, which scripts/validate_deployments.py enforces: `network` must equal the filename, and every contracts.*.id must be unique (and differ from usdc/admin/treasury).",
   "type": "object",
   "required": [
     "network",

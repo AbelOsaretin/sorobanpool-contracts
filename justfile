@@ -25,6 +25,18 @@ example:
 schema:
     python3 scripts/validate_deployments.py
 
+# Compare recorded wasm hashes with the chain (add `--wasm-dir` to also check a local build)
+verify-deployment network *args:
+    python3 scripts/compare_wasm_hashes.py {{network}} {{args}}
+
+# Markdown report of the ledger entries each entry point writes
+footprint:
+    scripts/storage_footprint.sh
+
+# Run the Python script unit tests
+script-tests:
+    python3 -m unittest discover -s scripts -p 'test_*.py'
+
 # Check markdown links across documentation
 links:
     python3 scripts/check_markdown_links.py

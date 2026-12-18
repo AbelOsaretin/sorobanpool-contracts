@@ -6,6 +6,8 @@ mod coverage;
 mod disputes_and_bond;
 #[path = "suite/failures_and_rules.rs"]
 mod failures_and_rules;
+#[path = "suite/footprint.rs"]
+mod footprint;
 #[path = "suite/fuzz.rs"]
 mod fuzz;
 #[path = "suite/happy_path.rs"]

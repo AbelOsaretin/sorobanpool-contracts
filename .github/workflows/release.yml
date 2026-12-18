@@ -4,6 +4,13 @@ on:
   push:
     tags:
       - 'v*'
+  # Dry run: builds everything and extracts the notes for `tag`, but publishes nothing.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to dry-run, e.g. v0.1.0 (needs a matching CHANGELOG.md section)'
+        required: true
+        default: 'v0.1.0'
 
 permissions:
   contents: write
@@ -16,6 +23,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: extract release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          python3 scripts/release_notes.py "$TAG" --out release-notes.md
+          cat release-notes.md
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -51,10 +65,24 @@ jobs:
           cat target/wasm32v1-none/release/SHA256SUMS
 
       - name: create GitHub release
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: release-notes.md
           files: |
+            target/wasm32v1-none/release/*.wasm
+            target/wasm32v1-none/release/SHA256SUMS
+            artifacts/errors.json
+            artifacts/events.json
+            vectors/pricing-vectors.json
+
+      - name: dry run - upload assets and notes
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dry-run
+          path: |
+            release-notes.md
             target/wasm32v1-none/release/*.wasm
             target/wasm32v1-none/release/SHA256SUMS
             artifacts/errors.json

@@ -16,6 +16,42 @@ ADDRESS_RE = re.compile(r"^[CG][A-Z0-9]{55}$")
 HASH_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 NETWORKS = {"testnet", "mainnet", "local", "futurenet"}
 
+
+def find_duplicate_addresses(data: dict) -> list:
+    """Reports one contract address assigned to more than one deployment slot.
+
+    Every `contracts.<name>.id` must be unique, and none may collide with the
+    top-level `usdc` token or the `admin`/`treasury` accounts. `admin` and
+    `treasury` may legitimately be the same account, so they are not compared
+    with each other.
+    """
+    errors = []
+    owners = {}  # address -> slots that claim it, in file order
+    contracts = data.get("contracts")
+    if isinstance(contracts, dict):
+        for name, entry in contracts.items():
+            addr = entry.get("id") if isinstance(entry, dict) else None
+            if isinstance(addr, str) and addr:
+                owners.setdefault(addr, []).append(f"contracts.{name}.id")
+    for field in ("usdc", "admin", "treasury"):
+        addr = data.get(field)
+        if isinstance(addr, str) and addr:
+            owners.setdefault(addr, []).append(field)
+
+    for addr, slots in owners.items():
+        contract_slots = [s for s in slots if s.startswith("contracts.")]
+        if len(contract_slots) > 1:
+            errors.append(
+                f"duplicate address {addr} assigned to {' and '.join(contract_slots)}"
+            )
+        elif len(contract_slots) == 1 and len(slots) > 1:
+            others = [s for s in slots if s not in contract_slots]
+            errors.append(
+                f"address {addr} of {contract_slots[0]} is also used as {' and '.join(others)}"
+            )
+    return errors
+
+
 def validate_deployment(file_path: Path) -> list:
     errors = []
     try:
@@ -31,6 +67,11 @@ def validate_deployment(file_path: Path) -> list:
         errors.append("Missing required field: 'network'")
     elif data["network"] not in NETWORKS:
         errors.append(f"Invalid network '{data['network']}', must be one of {NETWORKS}")
+    elif data["network"] != file_path.stem:
+        errors.append(
+            f"network '{data['network']}' does not match filename '{file_path.name}' "
+            f"(expected \"network\": \"{file_path.stem}\")"
+        )
 
     if "contracts" not in data:
         errors.append("Missing required field: 'contracts'")
@@ -50,6 +91,9 @@ def validate_deployment(file_path: Path) -> list:
             if c_wasm is not None:
                 if not isinstance(c_wasm, str) or not HASH_RE.match(c_wasm):
                     errors.append(f"contract '{c_name}.wasmHash' must be a 64-char hex sha256: '{c_wasm}'")
+
+    # Copy-paste guard: one address must not back two contracts.
+    errors.extend(find_duplicate_addresses(data))
 
     # 2. Addresses (if provided and non-null)
     for addr_field in ("usdc", "admin", "treasury"):
