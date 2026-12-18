@@ -81,9 +81,7 @@ mod tests {
             env.as_contract(&contract_id, || env.storage().persistent().get_ttl(&key));
         assert!(
             current_ttl < TTL_THRESHOLD,
-            "Expected TTL {} < {}",
-            current_ttl,
-            TTL_THRESHOLD
+            "Expected TTL {current_ttl} < {TTL_THRESHOLD}"
         );
 
         // Call helper to bump persistent TTL back to TTL_EXTEND_TO

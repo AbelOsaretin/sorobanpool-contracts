@@ -1,6 +1,6 @@
 # Events
 
-Topics: `(contract_symbol, event_symbol, key)`; the key is the pool id, dispute id, or address shown. The indexer depends on this file: any change is breaking.
+Topics: `(contract_symbol, event_symbol, key)`; the key is the pool id, dispute id, or address shown. The indexer depends on this file; see the [Changelog](#changelog) for the compatibility policy.
 
 Short symbols are limited to 9 characters, so some brief names are abbreviated. The *contract* symbol is therefore `rep` for reputation and `bond` for supplier_bond (not their crate names). `scripts/export_artifacts.py` fails CI if this table and the emitted events ever disagree, in either direction.
 
@@ -47,6 +47,20 @@ Not yet emitted: `tier_changed` (reputation tier changes are carried inside `rep
 ## Event Rules
 
 **tier_up idempotency:** The `tier_up` event is emitted at most once per (pool_id, tier_index) pair. If a pool crosses from tier 1 to tier 2 (via commitment), then drops below tier 2 (via withdrawal), and later crosses tier 2 again (via re-commitment), the second crossing does not emit another event. Indexers can rely on each tier milestone being reported exactly once per pool.
+
+## Changelog
+
+Indexers decode these events by `(contract, event, key)` and by the shape of the data, so every change to this table is recorded here.
+
+**Compatibility policy**
+
+- Before mainnet the table may change freely, but each change is still logged below.
+- After mainnet, changes are **additive only**: new events, or new trailing data fields on an existing event. Removing or renaming an event, changing its key, or reordering/removing/retyping data fields is breaking and needs a new event symbol instead.
+- CI runs `python3 scripts/export_artifacts.py --check --base-ref origin/<base>` on pull requests. It fails if `artifacts/events.json` does not match this table, and emits a warning annotation when an event present on the base branch has been removed.
+
+**Log** (newest first)
+
+- Unreleased: baseline of 42 events across config, registry, rep, bond, group_buy, disputes and wallet.
 
 ## Exported Artifact Schema
 

@@ -37,6 +37,10 @@ bindings:
 artifacts:
     python3 scripts/export_artifacts.py
 
+# Fail if docs/errors.md or docs/events.md drift from the artifacts
+docs-check:
+    python3 scripts/export_artifacts.py --check
+
 # Generate line coverage summary report
 cov:
     cargo llvm-cov --workspace --summary-only
