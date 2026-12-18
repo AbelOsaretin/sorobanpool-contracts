@@ -21,7 +21,24 @@ All amounts are `i128` USDC stroops (7 decimals). Every operation is checked; ov
 - `Split(bp)`: supplier receives `floor(claim × (10000−bp)/10000)`, the group side receives the remainder; `bp > 10000` is rejected. `bp = 0` moves the whole claim to the supplier (as `ReleaseToSupplier`), `bp = 10000` moves the whole claim to the group side.
 - `RefundPool`: whole claim shared pro-rata by units (floor; remainder stays as unswept dust).
 
+**Slash.** `supplier_bond.slash(amount)` takes `min(amount, total)` from the bond and pays all of it to `group_buy` in one transfer; nothing is divided, so odd amounts leave no remainder. `group_buy` adds the slashed amount to the pool's escrow and then refunds every member their exact `paid`, again without division. If `amount` exceeds the bond, the bond pays what it has and the difference is simply not recovered; it is never rounded into another recipient. Invariant: total out of the bond `=` slashed amount `=` the drop in the bond's `total`. (Pinned by `odd_slash_amounts_distribute_exactly` and `repeated_odd_slashes_sum_to_the_amount_taken` in `contracts/supplier_bond/src/test.rs`.) The only pro-rata step after a slash is the `RefundPool` share below, which floors and leaves its remainder as dust.
+
 **Dust.** Only the floor remainder of `RefundPool` shares can remain; `sweep_dust` sends escrow beyond `owed_total − refunds_paid` to the treasury once nothing is frozen.
+
+---
+
+## Negative-input guards
+
+Amounts and basis points reaching `sp_common::math` can be influenced by callers, so the helpers reject values with no meaning instead of computing a negative result:
+
+| Helper | Rejects | `try_*` error |
+|---|---|---|
+| `mul_div_floor(a, b, c)` | `a`, `b` or `c` negative; `c == 0`; overflow | `NegativeInput`, `DivisionByZero`, `Overflow` |
+| `bp_of(amount, bp)` | negative `amount`; overflow | `NegativeInput`, `Overflow` |
+| `round_supplier_payable(amount, fee_bp)` | negative `amount`; `fee_bp > 10_000`; overflow | `NegativeInput`, `BpsOutOfRange`, `Overflow` |
+| `round_member_refund(paid, payable)` | negative `paid` or `payable` | `NegativeInput` |
+
+Zero is valid everywhere. Each helper has a `try_` twin (`try_mul_div_floor`, `try_bp_of`, `try_round_supplier_payable`, `try_round_member_refund`) returning `Result<i128, MathError>` so the caller can tell the reasons apart. The original `Option` helpers delegate to them and return `None` for any error, so contracts that map `None` to a named contract error (for example `Overflow`) keep working and never panic inside the math. Negative inputs are checked before the divisor, so a negative divisor reports `NegativeInput`, not `DivisionByZero`.
 
 ---
 

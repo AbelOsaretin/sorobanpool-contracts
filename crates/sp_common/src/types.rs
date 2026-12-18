@@ -223,3 +223,275 @@ pub mod attestation {
     pub const ORGANIZER_MAX_LEVEL: u32 = 2;
     pub const SUPPLIER_MAX_LEVEL: u32 = 3;
 }
+
+/// Which contract owns a [`StorageKey`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyOwner {
+    Config,
+    Registry,
+    Reputation,
+    SupplierBond,
+    GroupBuy,
+    Disputes,
+    SmartWallet,
+}
+
+/// Soroban storage area a key lives in.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StorageArea {
+    /// Shared with the contract instance; its TTL also keeps the WASM alive.
+    Instance,
+    /// Per-entry TTL and rent.
+    Persistent,
+}
+
+/// One variant per storage key used by a SorobanPool contract.
+///
+/// Each contract keeps its own private `Key` enum for the real reads and
+/// writes; this registry lists them all in one place so their storage area and
+/// TTL class (`StorageKey::ttl_class` in [`crate::ttl`]) are documented and
+/// tested. Variant names are `<Contract><Key>`. Nothing is stored under this
+/// type. Adding a key to a contract means adding a variant here, to
+/// `StorageKey::ALL` and to `docs/storage-and-ttl.md`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StorageKey {
+    /// `config::Key::Admin`: current admin address.
+    ConfigAdmin,
+    /// `config::Key::Usdc`: settlement token address.
+    ConfigUsdc,
+    /// `config::Key::Treasury`: fee and dust recipient.
+    ConfigTreasury,
+    /// `config::Key::Params`: protocol `Params`.
+    ConfigParams,
+    /// `config::Key::Guardian`: optional pause guardian.
+    ConfigGuardian,
+    /// `config::Key::ProposedAdmin`: pending admin of a two-step transfer; removed on accept or cancel.
+    ConfigProposedAdmin,
+    /// `config::Key::Addr(Symbol)`: well-known contract address registry (see `sp_common::keys`).
+    ConfigAddr,
+    /// `config::Key::AttestorList`: enumerable attestors, capped at 20.
+    ConfigAttestorList,
+    /// `config::Key::ArbiterList`: enumerable arbiters, capped at 20.
+    ConfigArbiterList,
+    /// `config::Key::Categories`: enumerable category allow-list, capped at 50.
+    ConfigCategories,
+    /// `config::Key::Attestor(Address)`: attestor flag.
+    ConfigAttestor,
+    /// `config::Key::Arbiter(Address)`: arbiter flag.
+    ConfigArbiter,
+    /// `config::Key::Category(Symbol)`: category allowed flag.
+    ConfigCategory,
+    /// `config::Key::Paused(Symbol)`: pause flag per scope.
+    ConfigPaused,
+    /// `registry::Key::Config`: config contract address.
+    RegistryConfig,
+    /// `registry::Key::Rec(Address, Role)`: registration record per user and role.
+    RegistryRec,
+    /// `registry::Key::Cluster(Address)`: geographic cluster of a user.
+    RegistryCluster,
+    /// `reputation::Key::Config`: config contract address.
+    ReputationConfig,
+    /// `reputation::Key::Stats(Address, Role)`: `RepStats` per user and role.
+    ReputationStats,
+    /// `supplier_bond::Key::Config`: config contract address.
+    SupplierBondConfig,
+    /// `supplier_bond::Key::Bond(Address)`: total and reserved bond per supplier.
+    SupplierBondBond,
+    /// `supplier_bond::Key::LastSlashed(Address)`: timestamp of the last slash; gates withdrawals.
+    SupplierBondLastSlashed,
+    /// `group_buy::Key::Config`: config contract address.
+    GroupBuyConfig,
+    /// `group_buy::Key::NextId`: next pool id.
+    GroupBuyNextId,
+    /// `group_buy::Key::Pool(u64)`: `Pool` by id.
+    GroupBuyPool,
+    /// `group_buy::Key::Commit(u64, Address)`: `Commitment` per pool and member.
+    GroupBuyCommit,
+    /// `group_buy::Key::Page(u64, u32)`: page of up to 50 member addresses.
+    GroupBuyPage,
+    /// `disputes::Key::Config`: config contract address.
+    DisputesConfig,
+    /// `disputes::Key::NextId`: next dispute id.
+    DisputesNextId,
+    /// `disputes::Key::Dispute(u64)`: `Dispute` by id.
+    DisputesDispute,
+    /// `disputes::Key::PoolList(u64)`: open dispute ids of a pool, capped at 50.
+    DisputesPoolList,
+    /// `disputes::Key::Opened(u64, Address)`: set once a party has disputed a pool; never cleared.
+    DisputesOpened,
+    /// `smart_wallet::Key::Count`: number of signers.
+    SmartWalletCount,
+    /// `smart_wallet::Key::ActivationDelay`: ledgers before a new signer becomes active.
+    SmartWalletActivationDelay,
+    /// `smart_wallet::Key::Signer(Bytes)`: passkey public key per credential id.
+    SmartWalletSigner,
+    /// `smart_wallet::Key::Activation(Bytes)`: ledger at which a signer becomes active.
+    SmartWalletActivation,
+}
+
+impl StorageKey {
+    /// Every variant, in declaration order. `ordinal` and the `ttl` tests keep this complete.
+    pub const ALL: [StorageKey; 36] = [
+        StorageKey::ConfigAdmin,
+        StorageKey::ConfigUsdc,
+        StorageKey::ConfigTreasury,
+        StorageKey::ConfigParams,
+        StorageKey::ConfigGuardian,
+        StorageKey::ConfigProposedAdmin,
+        StorageKey::ConfigAddr,
+        StorageKey::ConfigAttestorList,
+        StorageKey::ConfigArbiterList,
+        StorageKey::ConfigCategories,
+        StorageKey::ConfigAttestor,
+        StorageKey::ConfigArbiter,
+        StorageKey::ConfigCategory,
+        StorageKey::ConfigPaused,
+        StorageKey::RegistryConfig,
+        StorageKey::RegistryRec,
+        StorageKey::RegistryCluster,
+        StorageKey::ReputationConfig,
+        StorageKey::ReputationStats,
+        StorageKey::SupplierBondConfig,
+        StorageKey::SupplierBondBond,
+        StorageKey::SupplierBondLastSlashed,
+        StorageKey::GroupBuyConfig,
+        StorageKey::GroupBuyNextId,
+        StorageKey::GroupBuyPool,
+        StorageKey::GroupBuyCommit,
+        StorageKey::GroupBuyPage,
+        StorageKey::DisputesConfig,
+        StorageKey::DisputesNextId,
+        StorageKey::DisputesDispute,
+        StorageKey::DisputesPoolList,
+        StorageKey::DisputesOpened,
+        StorageKey::SmartWalletCount,
+        StorageKey::SmartWalletActivationDelay,
+        StorageKey::SmartWalletSigner,
+        StorageKey::SmartWalletActivation,
+    ];
+
+    /// Position in [`StorageKey::ALL`]. The match has no wildcard, so a new variant fails to compile until listed.
+    pub const fn ordinal(self) -> usize {
+        match self {
+            StorageKey::ConfigAdmin => 0,
+            StorageKey::ConfigUsdc => 1,
+            StorageKey::ConfigTreasury => 2,
+            StorageKey::ConfigParams => 3,
+            StorageKey::ConfigGuardian => 4,
+            StorageKey::ConfigProposedAdmin => 5,
+            StorageKey::ConfigAddr => 6,
+            StorageKey::ConfigAttestorList => 7,
+            StorageKey::ConfigArbiterList => 8,
+            StorageKey::ConfigCategories => 9,
+            StorageKey::ConfigAttestor => 10,
+            StorageKey::ConfigArbiter => 11,
+            StorageKey::ConfigCategory => 12,
+            StorageKey::ConfigPaused => 13,
+            StorageKey::RegistryConfig => 14,
+            StorageKey::RegistryRec => 15,
+            StorageKey::RegistryCluster => 16,
+            StorageKey::ReputationConfig => 17,
+            StorageKey::ReputationStats => 18,
+            StorageKey::SupplierBondConfig => 19,
+            StorageKey::SupplierBondBond => 20,
+            StorageKey::SupplierBondLastSlashed => 21,
+            StorageKey::GroupBuyConfig => 22,
+            StorageKey::GroupBuyNextId => 23,
+            StorageKey::GroupBuyPool => 24,
+            StorageKey::GroupBuyCommit => 25,
+            StorageKey::GroupBuyPage => 26,
+            StorageKey::DisputesConfig => 27,
+            StorageKey::DisputesNextId => 28,
+            StorageKey::DisputesDispute => 29,
+            StorageKey::DisputesPoolList => 30,
+            StorageKey::DisputesOpened => 31,
+            StorageKey::SmartWalletCount => 32,
+            StorageKey::SmartWalletActivationDelay => 33,
+            StorageKey::SmartWalletSigner => 34,
+            StorageKey::SmartWalletActivation => 35,
+        }
+    }
+
+    /// Contract that owns the key.
+    pub const fn owner(self) -> KeyOwner {
+        match self {
+            StorageKey::ConfigAdmin
+            | StorageKey::ConfigUsdc
+            | StorageKey::ConfigTreasury
+            | StorageKey::ConfigParams
+            | StorageKey::ConfigGuardian
+            | StorageKey::ConfigProposedAdmin
+            | StorageKey::ConfigAddr
+            | StorageKey::ConfigAttestorList
+            | StorageKey::ConfigArbiterList
+            | StorageKey::ConfigCategories
+            | StorageKey::ConfigAttestor
+            | StorageKey::ConfigArbiter
+            | StorageKey::ConfigCategory
+            | StorageKey::ConfigPaused => KeyOwner::Config,
+            StorageKey::RegistryConfig | StorageKey::RegistryRec | StorageKey::RegistryCluster => {
+                KeyOwner::Registry
+            }
+            StorageKey::ReputationConfig | StorageKey::ReputationStats => KeyOwner::Reputation,
+            StorageKey::SupplierBondConfig
+            | StorageKey::SupplierBondBond
+            | StorageKey::SupplierBondLastSlashed => KeyOwner::SupplierBond,
+            StorageKey::GroupBuyConfig
+            | StorageKey::GroupBuyNextId
+            | StorageKey::GroupBuyPool
+            | StorageKey::GroupBuyCommit
+            | StorageKey::GroupBuyPage => KeyOwner::GroupBuy,
+            StorageKey::DisputesConfig
+            | StorageKey::DisputesNextId
+            | StorageKey::DisputesDispute
+            | StorageKey::DisputesPoolList
+            | StorageKey::DisputesOpened => KeyOwner::Disputes,
+            StorageKey::SmartWalletCount
+            | StorageKey::SmartWalletActivationDelay
+            | StorageKey::SmartWalletSigner
+            | StorageKey::SmartWalletActivation => KeyOwner::SmartWallet,
+        }
+    }
+
+    /// Storage area the key is written to.
+    pub const fn area(self) -> StorageArea {
+        match self {
+            StorageKey::ConfigAdmin
+            | StorageKey::ConfigUsdc
+            | StorageKey::ConfigTreasury
+            | StorageKey::ConfigParams
+            | StorageKey::ConfigGuardian
+            | StorageKey::ConfigProposedAdmin
+            | StorageKey::ConfigAddr
+            | StorageKey::ConfigAttestorList
+            | StorageKey::ConfigArbiterList
+            | StorageKey::ConfigCategories
+            | StorageKey::RegistryConfig
+            | StorageKey::ReputationConfig
+            | StorageKey::SupplierBondConfig
+            | StorageKey::GroupBuyConfig
+            | StorageKey::GroupBuyNextId
+            | StorageKey::DisputesConfig
+            | StorageKey::DisputesNextId
+            | StorageKey::SmartWalletCount
+            | StorageKey::SmartWalletActivationDelay => StorageArea::Instance,
+            StorageKey::ConfigAttestor
+            | StorageKey::ConfigArbiter
+            | StorageKey::ConfigCategory
+            | StorageKey::ConfigPaused
+            | StorageKey::RegistryRec
+            | StorageKey::RegistryCluster
+            | StorageKey::ReputationStats
+            | StorageKey::SupplierBondBond
+            | StorageKey::SupplierBondLastSlashed
+            | StorageKey::GroupBuyPool
+            | StorageKey::GroupBuyCommit
+            | StorageKey::GroupBuyPage
+            | StorageKey::DisputesDispute
+            | StorageKey::DisputesPoolList
+            | StorageKey::DisputesOpened
+            | StorageKey::SmartWalletSigner
+            | StorageKey::SmartWalletActivation => StorageArea::Persistent,
+        }
+    }
+}
