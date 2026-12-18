@@ -42,6 +42,15 @@ normalization. Furthermore, replay protection does not depend on signature bytes
 framework consumes the unique account nonce committed inside the signature payload upon authorization, ensuring
 that neither the original assertion nor any malleable variant can be reused to authorize a second action.
 
+**Nonce source.** The wallet stores no nonce and `__check_auth` is stateless. The nonce is chosen by whoever builds
+the `SorobanAuthorizationEntry` (the sponsor/client, randomly), is hashed into the signature payload together with
+the expiry ledger and invocation tree, and is recorded as used by the Soroban host the first time the entry
+authorises a call. A replayed entry is rejected by the host before or without reaching new state changes; the same
+call under a fresh nonce is a new payload that needs a fresh passkey assertion. Changing the nonce on a signed entry
+invalidates the assertion because the challenge no longer matches. Pinned by
+`replaying_an_authorisation_payload_fails_and_a_fresh_nonce_succeeds` and
+`an_assertion_cannot_be_moved_to_a_different_nonce` in `contracts/smart_wallet/src/test.rs`.
+
 Deployment: the backend sponsor deploys one wallet per user with
 `createContractV2(address = sponsor, salt = sha256(credential id), wasm hash, constructor args)`, using the
 public key from a WebAuthn registration the backend verified (attestation checked server-side). Only the

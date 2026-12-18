@@ -289,3 +289,103 @@ fn signature_malleability_high_s_is_rejected_and_cannot_replay() {
     assert!(host_rejects(&env, &wallet, &next_payload, low_sig));
     assert!(host_rejects(&env, &wallet, &next_payload, high_sig));
 }
+
+/// Minimal contract that asks `who` to authorise, so the host runs the wallet's `__check_auth` through the real
+/// authorisation path (nonce bookkeeping included), which `try_invoke_contract_check_auth` does not exercise.
+mod gate {
+    use soroban_sdk::{contract, contractimpl, Address, Env};
+
+    #[contract]
+    pub struct Gate;
+
+    #[contractimpl]
+    impl Gate {
+        pub fn act(_env: Env, who: Address) {
+            who.require_auth();
+        }
+    }
+}
+
+/// A passkey-signed Soroban authorisation entry for `Gate::act(wallet)` under `nonce`.
+fn signed_entry(
+    env: &Env,
+    wallet: &Address,
+    gate: &Address,
+    pk: &Passkey,
+    nonce: i64,
+) -> soroban_sdk::xdr::SorobanAuthorizationEntry {
+    use soroban_sdk::xdr::{
+        HashIdPreimage, HashIdPreimageSorobanAuthorization, InvokeContractArgs, Limits, ScAddress,
+        ScSymbol, ScVal, SorobanAddressCredentials, SorobanAuthorizationEntry,
+        SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, WriteXdr,
+    };
+    use soroban_sdk::{TryFromVal, TryIntoVal};
+
+    let expiration = env.ledger().sequence() + 1_000;
+    let invocation = SorobanAuthorizedInvocation {
+        function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+            contract_address: ScAddress::from(gate),
+            function_name: ScSymbol("act".try_into().unwrap()),
+            args: std::vec![ScVal::from(wallet)].try_into().unwrap(),
+        }),
+        sub_invocations: Default::default(),
+    };
+    let preimage = HashIdPreimage::SorobanAuthorization(HashIdPreimageSorobanAuthorization {
+        network_id: env.ledger().network_id().to_array().into(),
+        nonce,
+        signature_expiration_ledger: expiration,
+        invocation: invocation.clone(),
+    });
+    let payload = sha2_256(&preimage.to_xdr(Limits::none()).unwrap());
+    let sig = pk.assert(env, &payload, UP_UV, "webauthn.get");
+    let sig_val: soroban_sdk::Val = sig.try_into_val(env).unwrap();
+    SorobanAuthorizationEntry {
+        credentials: SorobanCredentials::Address(SorobanAddressCredentials {
+            address: ScAddress::from(wallet),
+            nonce,
+            signature_expiration_ledger: expiration,
+            signature: ScVal::try_from_val(env, &sig_val).unwrap(),
+        }),
+        root_invocation: invocation,
+    }
+}
+
+/// Replay protection comes from the host, not the wallet: the nonce is part of the signed payload and the host
+/// records it as used on first authorisation (ADR 0006, "Signature malleability and replay protection").
+#[test]
+fn replaying_an_authorisation_payload_fails_and_a_fresh_nonce_succeeds() {
+    let (env, wallet, pk) = setup();
+    let gate = env.register(gate::Gate, ());
+    let client = gate::GateClient::new(&env, &gate);
+
+    let first = signed_entry(&env, &wallet, &gate, &pk, 1);
+    env.set_auths(core::slice::from_ref(&first));
+    client.act(&wallet);
+
+    // Same entry, same nonce, same valid passkey assertion: rejected.
+    env.set_auths(&[first]);
+    assert!(client.try_act(&wallet).is_err());
+
+    // The same call signed under a fresh nonce is a new payload and is accepted.
+    let fresh = signed_entry(&env, &wallet, &gate, &pk, 2);
+    env.set_auths(&[fresh]);
+    client.act(&wallet);
+}
+
+/// The nonce is committed inside the payload the passkey signs, so an assertion made for one nonce cannot be
+/// reused with a different one to dodge the replay check.
+#[test]
+fn an_assertion_cannot_be_moved_to_a_different_nonce() {
+    use soroban_sdk::xdr::SorobanCredentials;
+
+    let (env, wallet, pk) = setup();
+    let gate = env.register(gate::Gate, ());
+    let client = gate::GateClient::new(&env, &gate);
+
+    let mut entry = signed_entry(&env, &wallet, &gate, &pk, 1);
+    if let SorobanCredentials::Address(c) = &mut entry.credentials {
+        c.nonce = 2;
+    }
+    env.set_auths(&[entry]);
+    assert!(client.try_act(&wallet).is_err());
+}
