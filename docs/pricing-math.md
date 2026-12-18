@@ -1,6 +1,6 @@
 # Pricing math
 
-All amounts are `i128` USDC stroops (7 decimals). Every operation is checked; overflow panics.
+All amounts are `i128` USDC stroops (7 decimals). Every operation is checked; overflow panics. The choice of integer types, rounding direction and overflow behaviour is recorded in [ADR 0008](decisions/0008-integer-types-for-pricing.md).
 
 **Tiers.** `(min_units, unit_price)`, 1–5 entries, ascending `min_units`, strictly descending price, tier 1 `min_units == MOQ`.
 
