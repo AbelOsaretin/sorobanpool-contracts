@@ -27,14 +27,6 @@ pub fn final_unit_price(tiers: &Vec<Tier>, total_units: u32) -> Option<i128> {
     ceiling_price(tiers, total_units)
 }
 
-/// `a * b / c` rounded down, with overflow and zero-divisor checks.
-pub fn mul_div_floor(a: i128, b: i128, c: i128) -> Option<i128> {
-    if c == 0 {
-        return None;
-    }
-    a.checked_mul(b)?.checked_div(c)
-}
-
 /// `a * b / c` rounded up, for non-negative `a * b` and positive `c`.
 ///
 /// Always within one unit of `mul_div_floor` for the same inputs.
@@ -54,31 +46,87 @@ pub fn mul_div_ceil(a: i128, b: i128, c: i128) -> Option<i128> {
     }
 }
 
-pub fn bp_of(amount: i128, bp: u32) -> Option<i128> {
-    mul_div_floor(amount, bp as i128, BPS_DENOMINATOR as i128)
+/// Why a math helper refused its input or could not produce a result.
+///
+/// The `Option` helpers collapse every variant to `None`; the `try_*` helpers
+/// keep the reason so a caller can map it to its own contract error.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MathError {
+    /// An amount or factor was below zero where a negative has no meaning.
+    NegativeInput,
+    /// The divisor was zero.
+    DivisionByZero,
+    /// The intermediate product or the result did not fit in `i128`.
+    Overflow,
+    /// A basis-point value exceeded `BPS_DENOMINATOR`.
+    BpsOutOfRange,
 }
 
-/// Return the supplier's share after fees, rounded down in favour of escrow.
-///
-/// The discarded fractional unit remains in escrow as dust and can be swept
-/// only after all member obligations have been satisfied.
-pub fn round_supplier_payable(amount: i128, fee_bp: u32) -> Option<i128> {
-    if fee_bp > BPS_DENOMINATOR {
-        return None;
+/// `a * b / c` rounded down. Rejects negative `a`, `b` and `c`, a zero `c`
+/// and overflow, each with its own [`MathError`].
+pub fn try_mul_div_floor(a: i128, b: i128, c: i128) -> Result<i128, MathError> {
+    if a < 0 || b < 0 || c < 0 {
+        return Err(MathError::NegativeInput);
     }
-    mul_div_floor(
+    if c == 0 {
+        return Err(MathError::DivisionByZero);
+    }
+    a.checked_mul(b).map(|p| p / c).ok_or(MathError::Overflow)
+}
+
+/// `amount * bp / 10_000` rounded down. Rejects a negative `amount`.
+pub fn try_bp_of(amount: i128, bp: u32) -> Result<i128, MathError> {
+    try_mul_div_floor(amount, bp as i128, BPS_DENOMINATOR as i128)
+}
+
+/// Supplier share after a `fee_bp` cut, rounded down. Rejects a negative
+/// `amount` and a `fee_bp` above 100%.
+pub fn try_round_supplier_payable(amount: i128, fee_bp: u32) -> Result<i128, MathError> {
+    if fee_bp > BPS_DENOMINATOR {
+        return Err(MathError::BpsOutOfRange);
+    }
+    try_mul_div_floor(
         amount,
         (BPS_DENOMINATOR - fee_bp) as i128,
         BPS_DENOMINATOR as i128,
     )
 }
 
+/// `paid - payable`. Rejects a negative `paid` or `payable`.
+pub fn try_round_member_refund(paid: i128, payable: i128) -> Result<i128, MathError> {
+    if paid < 0 || payable < 0 {
+        return Err(MathError::NegativeInput);
+    }
+    paid.checked_sub(payable).ok_or(MathError::Overflow)
+}
+
+/// `a * b / c` rounded down, with overflow, zero-divisor and negative-input
+/// checks. See [`try_mul_div_floor`] for the reason behind a `None`.
+pub fn mul_div_floor(a: i128, b: i128, c: i128) -> Option<i128> {
+    try_mul_div_floor(a, b, c).ok()
+}
+
+/// `amount * bp / 10_000` rounded down; `None` on a negative `amount` or overflow.
+pub fn bp_of(amount: i128, bp: u32) -> Option<i128> {
+    try_bp_of(amount, bp).ok()
+}
+
+/// Return the supplier's share after fees, rounded down in favour of escrow.
+///
+/// The discarded fractional unit remains in escrow as dust and can be swept
+/// only after all member obligations have been satisfied. `None` on a
+/// negative `amount`, a `fee_bp` above 100% or overflow.
+pub fn round_supplier_payable(amount: i128, fee_bp: u32) -> Option<i128> {
+    try_round_supplier_payable(amount, fee_bp).ok()
+}
+
 /// Return the member refund after a rounded-down payable amount.
 ///
 /// Because the payable side is rounded down, this subtraction rounds the
-/// refund up to preserve the member's full entitlement.
+/// refund up to preserve the member's full entitlement. `None` on a negative
+/// `paid` or `payable`.
 pub fn round_member_refund(paid: i128, payable: i128) -> Option<i128> {
-    paid.checked_sub(payable)
+    try_round_member_refund(paid, payable).ok()
 }
 
 /// Deterministic shortfall allocation. Members are walked in commit order with
@@ -415,6 +463,54 @@ mod test {
         );
         assert_eq!(tier_index(&extreme_tiers, u32::MAX), Some(1));
         assert!(validate_tiers(&extreme_tiers, 1, u32::MAX));
+    }
+
+    #[test]
+    fn negative_inputs_are_rejected_with_a_typed_error() {
+        assert_eq!(try_mul_div_floor(-1, 1, 1), Err(MathError::NegativeInput));
+        assert_eq!(try_mul_div_floor(1, -1, 1), Err(MathError::NegativeInput));
+        assert_eq!(try_mul_div_floor(1, 1, -1), Err(MathError::NegativeInput));
+        assert_eq!(
+            try_mul_div_floor(i128::MIN, 1, 1),
+            Err(MathError::NegativeInput)
+        );
+        // A negative divisor is reported as negative, not as a zero divisor.
+        assert_eq!(try_mul_div_floor(0, 0, -1), Err(MathError::NegativeInput));
+        assert_eq!(try_bp_of(-1, 100), Err(MathError::NegativeInput));
+        assert_eq!(try_bp_of(i128::MIN, 0), Err(MathError::NegativeInput));
+        assert_eq!(
+            try_round_supplier_payable(-1, 100),
+            Err(MathError::NegativeInput)
+        );
+        assert_eq!(
+            try_round_member_refund(-1, 0),
+            Err(MathError::NegativeInput)
+        );
+        assert_eq!(
+            try_round_member_refund(0, -1),
+            Err(MathError::NegativeInput)
+        );
+
+        // The Option helpers refuse the same inputs without panicking.
+        assert_eq!(mul_div_floor(-5, 3, 4), None);
+        assert_eq!(bp_of(-10_000, 150), None);
+        assert_eq!(round_supplier_payable(-101, 333), None);
+        assert_eq!(round_member_refund(-1, -2), None);
+    }
+
+    #[test]
+    fn other_failures_keep_their_own_error() {
+        assert_eq!(try_mul_div_floor(1, 1, 0), Err(MathError::DivisionByZero));
+        assert_eq!(try_mul_div_floor(i128::MAX, 2, 1), Err(MathError::Overflow));
+        assert_eq!(
+            try_round_supplier_payable(1, BPS_DENOMINATOR + 1),
+            Err(MathError::BpsOutOfRange)
+        );
+        // Zero is meaningful: it is accepted everywhere.
+        assert_eq!(try_mul_div_floor(0, 0, 1), Ok(0));
+        assert_eq!(try_bp_of(0, 100), Ok(0));
+        assert_eq!(try_round_supplier_payable(0, BPS_DENOMINATOR), Ok(0));
+        assert_eq!(try_round_member_refund(0, 0), Ok(0));
     }
 
     #[test]

@@ -251,3 +251,30 @@ if (require.main === module) {
 | `315` | `OverMemberLimit` | Units exceed pool's `max_per_member`. |
 | `322` | `WithdrawLocked` | Member attempted to withdraw within the 2-hour pre-deadline lock window. |
 | `323` | `WouldLowerTier` | Member withdrawal would drop total units below an already unlocked price tier (forbidden by ADR 0001). |
+
+---
+
+## 6. Rendering a Supplier Bond Screen
+
+`supplier_bond.bond_summary(supplier)` returns everything a bond screen needs in one call, instead of combining `bond_of` with a separate cooldown lookup:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `free` | `i128` | `total - reserved`: what the supplier can withdraw once any slash cooldown has passed. |
+| `reserved` | `i128` | Held against outstanding advances; not withdrawable. |
+| `last_slashed_at` | `u64` | Ledger close time (unix seconds) of the last slash that took funds, `0` if the bond was never slashed. |
+
+All amounts are USDC stroops. The values always agree with `bond_of`: `free + reserved == bond_of(supplier).0` and `reserved == bond_of(supplier).1`. An unknown supplier returns zeros.
+
+Withdrawals are blocked until `last_slashed_at + params.bond_withdraw_cooldown_secs` (from `config.get_params()`), so a client can show the unlock time without extra contract calls once it has the params:
+
+```ts
+const { result: s } = await bond.bond_summary({ supplier });
+const { result: params } = await config.get_params();
+const withdrawableAt =
+  s.last_slashed_at === 0n
+    ? 0n
+    : s.last_slashed_at + BigInt(params.bond_withdraw_cooldown_secs);
+const canWithdrawNow = s.free > 0n && BigInt(nowSecs) >= withdrawableAt;
+```
+

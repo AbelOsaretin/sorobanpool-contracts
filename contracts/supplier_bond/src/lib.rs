@@ -29,6 +29,18 @@ enum Key {
     LastSlashed(Address),
 }
 
+/// Everything a bond screen needs, from one call.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BondSummary {
+    /// `total - reserved`: what the supplier can withdraw (once any slash cooldown has passed).
+    pub free: i128,
+    /// Held against outstanding advances.
+    pub reserved: i128,
+    /// Ledger close time (unix seconds) of the last slash that took funds; 0 if the bond was never slashed.
+    pub last_slashed_at: u64,
+}
+
 #[contracttype]
 #[derive(Clone, Default)]
 struct BondRec {
@@ -184,6 +196,21 @@ impl SupplierBond {
     pub fn bond_of(env: Env, supplier: Address) -> (i128, i128) {
         let b = load(&env, &supplier);
         (b.total, b.reserved)
+    }
+
+    /// Free and reserved bond plus the time of the last slash, so a client needs one call instead of
+    /// `bond_of` and a cooldown lookup. `free + reserved` equals the `total` of `bond_of`.
+    pub fn bond_summary(env: Env, supplier: Address) -> BondSummary {
+        let b = load(&env, &supplier);
+        let last_slashed_at: Option<u64> = env
+            .storage()
+            .persistent()
+            .get(&Key::LastSlashed(supplier.clone()));
+        BondSummary {
+            free: b.total - b.reserved,
+            reserved: b.reserved,
+            last_slashed_at: last_slashed_at.unwrap_or(0),
+        }
     }
 }
 

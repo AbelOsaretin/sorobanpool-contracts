@@ -104,3 +104,133 @@ fn slash_blocks_withdrawals_but_not_deposits_until_cooldown_ends() {
         .set_timestamp(c.cfg.get_params().bond_withdraw_cooldown_secs + 1);
     c.bond.withdraw(&c.supplier, &1);
 }
+
+fn summary(free: i128, reserved: i128, last_slashed_at: u64) -> BondSummary {
+    BondSummary {
+        free,
+        reserved,
+        last_slashed_at,
+    }
+}
+
+#[test]
+fn bond_summary_of_unknown_supplier_is_empty() {
+    let c = setup();
+    assert_eq!(c.bond.bond_summary(&c.supplier), summary(0, 0, 0));
+}
+
+#[test]
+fn bond_summary_matches_bond_of_through_every_mutation() {
+    let c = setup();
+    let check = |slashed_at: u64| {
+        let (total, reserved) = c.bond.bond_of(&c.supplier);
+        let s = c.bond.bond_summary(&c.supplier);
+        assert_eq!(s.free + s.reserved, total);
+        assert_eq!(s.reserved, reserved);
+        assert_eq!(s.free, total - reserved);
+        assert_eq!(s.last_slashed_at, slashed_at);
+    };
+    check(0);
+    c.bond.deposit(&c.supplier, &500);
+    check(0);
+    c.bond.reserve_for_advance(&c.gb, &c.supplier, &200);
+    assert_eq!(c.bond.bond_summary(&c.supplier), summary(300, 200, 0));
+    check(0);
+    c.bond.release_advance(&c.gb, &c.supplier, &50);
+    check(0);
+    c.bond.withdraw(&c.supplier, &100);
+    assert_eq!(c.bond.bond_summary(&c.supplier), summary(250, 150, 0));
+    check(0);
+
+    c.env.ledger().set_timestamp(1_234);
+    c.bond.slash(&c.gb, &c.supplier, &120);
+    assert_eq!(c.bond.bond_summary(&c.supplier), summary(250, 30, 1_234));
+    check(1_234);
+
+    // A later slash moves the timestamp; a slash that takes nothing does not.
+    c.env.ledger().set_timestamp(2_000);
+    c.bond.slash(&c.gb, &c.supplier, &1);
+    check(2_000);
+    c.bond.slash(&c.gb, &c.supplier, &i128::MAX);
+    assert_eq!(c.bond.bond_summary(&c.supplier), summary(0, 0, 2_000));
+    c.env.ledger().set_timestamp(3_000);
+    c.bond.slash(&c.gb, &c.supplier, &5);
+    assert_eq!(c.bond.bond_summary(&c.supplier), summary(0, 0, 2_000));
+}
+
+#[test]
+fn bond_summary_is_per_supplier() {
+    let c = setup();
+    let other = Address::generate(&c.env);
+    token::StellarAssetClient::new(&c.env, &c.usdc.address).mint(&other, &100);
+    c.bond.deposit(&c.supplier, &500);
+    c.bond.deposit(&other, &100);
+    c.env.ledger().set_timestamp(77);
+    c.bond.slash(&c.gb, &c.supplier, &10);
+    assert_eq!(c.bond.bond_summary(&c.supplier), summary(490, 0, 77));
+    assert_eq!(c.bond.bond_summary(&other), summary(100, 0, 0));
+}
+
+/// Slashing never splits an amount: whatever is taken leaves the bond and reaches the caller in one
+/// transfer, so odd amounts leave no remainder anywhere.
+#[test]
+fn odd_slash_amounts_distribute_exactly() {
+    let c = setup();
+    let sac = token::StellarAssetClient::new(&c.env, &c.usdc.address);
+    for deposit in [1i128, 3, 7, 21, 51] {
+        for reserved in [0i128, 1, deposit / 2, deposit] {
+            let mut amount = 1i128;
+            while amount <= deposit + 4 {
+                // A fresh supplier per case keeps the one shared environment.
+                let supplier = Address::generate(&c.env);
+                let base = c.usdc.balance(&c.bond.address);
+                sac.mint(&supplier, &deposit);
+                c.bond.deposit(&supplier, &deposit);
+                if reserved > 0 {
+                    c.bond.reserve_for_advance(&c.gb, &supplier, &reserved);
+                }
+                let held_before = c.usdc.balance(&c.bond.address);
+                let caller_before = c.usdc.balance(&c.gb);
+
+                let slashed = c.bond.slash(&c.gb, &supplier, &amount);
+
+                let expected = amount.min(deposit);
+                assert_eq!(slashed, expected, "slash {amount} of {deposit}");
+                // Total out equals the slashed amount, and equals what the bond lost.
+                assert_eq!(c.usdc.balance(&c.gb) - caller_before, slashed);
+                assert_eq!(held_before - c.usdc.balance(&c.bond.address), slashed);
+                let (total, left_reserved) = c.bond.bond_of(&supplier);
+                assert_eq!(total, deposit - slashed);
+                assert_eq!(left_reserved, (reserved - amount).max(0));
+                // Drain the rest so the bond contract's balance stays equal to the books.
+                c.env.ledger().set_timestamp(u64::MAX / 2);
+                c.bond.release_advance(&c.gb, &supplier, &left_reserved);
+                if total > 0 {
+                    c.bond.withdraw(&supplier, &total);
+                }
+                assert_eq!(c.usdc.balance(&c.bond.address), base);
+                c.env.ledger().set_timestamp(0);
+                amount += 2;
+            }
+        }
+    }
+}
+
+/// An odd amount split across slashes in any order adds up to the same total out.
+#[test]
+fn repeated_odd_slashes_sum_to_the_amount_taken() {
+    let c = setup();
+    c.bond.deposit(&c.supplier, &1_000);
+    let mut out = 0;
+    for amount in [1i128, 3, 5, 7, 11, 13, 17, 19, 23] {
+        out += c.bond.slash(&c.gb, &c.supplier, &amount);
+    }
+    assert_eq!(out, 99);
+    assert_eq!(c.usdc.balance(&c.gb), out);
+    assert_eq!(c.bond.bond_of(&c.supplier).0, 1_000 - out);
+    // Asking for an odd amount past the end pays out only what is left, and the rest is not owed.
+    assert_eq!(c.bond.slash(&c.gb, &c.supplier, &2_001), 901);
+    assert_eq!(c.usdc.balance(&c.gb), 1_000);
+    assert_eq!(c.usdc.balance(&c.bond.address), 0);
+    assert_eq!(c.bond.bond_of(&c.supplier), (0, 0));
+}
