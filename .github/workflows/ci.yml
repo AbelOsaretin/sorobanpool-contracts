@@ -7,21 +7,21 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.98.1
           components: rustfmt, clippy
           targets: wasm32v1-none
       # Caches ~/.cargo/registry, ~/.cargo/git and target/, keyed on Cargo.lock + toolchain.
       # Only main saves; PRs restore it, so PR runs cannot evict main's entry (see CONTRIBUTING.md).
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Cache stellar-cli
         id: cache-stellar
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: /usr/local/bin/stellar
           key: stellar-cli-28.1.0-linux-x86_64
@@ -55,11 +55,11 @@ jobs:
         run: |
           scripts/storage_footprint.sh target/storage-footprint.md
           cat target/storage-footprint.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: storage-footprint
           path: target/storage-footprint.md
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: contract-artifacts
           path: |
@@ -71,15 +71,17 @@ jobs:
   typos:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: crate-ci/typos@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
 
   unused-deps:
     name: Unused dependencies
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: taiki-e/install-action@cargo-machete
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: taiki-e/install-action@23557c57f46482e50a1fa6724cd4a31a2d58ed15 # cargo-llvm-cov
+        with:
+          tool: cargo-machete
       # Exits non-zero on any finding. A false positive is allow-listed in the crate's
       # Cargo.toml under [package.metadata.cargo-machete] ignored = [...], with a comment.
       - name: fail on unused dependencies
@@ -89,18 +91,18 @@ jobs:
     name: Bindings freshness check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.98.1
           targets: wasm32v1-none
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: bindings
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Cache stellar-cli
         id: cache-stellar-bindings
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: /usr/local/bin/stellar
           key: stellar-cli-28.1.0-linux-x86_64
@@ -124,16 +126,16 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.98.1
           components: llvm-tools-preview
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: taiki-e/install-action@23557c57f46482e50a1fa6724cd4a31a2d58ed15 # cargo-llvm-cov
       - name: line coverage floor (brief 6.8 asks 90% on group_buy, disputes, supplier_bond)
         run: |
           cargo llvm-cov --workspace --summary-only --json --output-path cov.json

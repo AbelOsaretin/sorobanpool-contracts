@@ -7,11 +7,19 @@
 
 ## Pre-commit and CI checks
 
-Run the local check script before pushing to mirror CI checks (fmt, clippy `-D warnings`, and tests using the pinned toolchain from `rust-toolchain.toml`):
+Run the full local check before pushing. It mirrors CI: fmt, clippy `-D warnings`, `typos` (`cargo install typos-cli --locked`), the markdown link check, and tests on the pinned toolchain from `rust-toolchain.toml`. It stops at the first failing step.
 
 ```bash
-./scripts/check.sh
+just check          # or: ./scripts/check.sh
 ```
+
+A fuzz test failed? See **[docs/fuzzing.md](docs/fuzzing.md)** for how to replay its seed locally:
+
+```bash
+PROPTEST_RNG_SEED=<seed> FUZZ_CASES=<n> cargo test -p scenarios --test main <test_name>
+```
+
+Third-party GitHub Actions are pinned to commit SHAs with the version in a trailing comment; Dependabot updates both. Do not reference actions by tag or branch.
 
 To automatically run these checks on every `git commit`, install the pre-commit hook:
 
@@ -65,7 +73,8 @@ A `justfile` is provided for common developer workflows. Run `just --list` to vi
 | `just footprint` | Markdown report of ledger entries written per entry point | `scripts/storage_footprint.sh` |
 | `just verify-deployment <network>` | Compare `deployments/<network>.json` wasm hashes with the chain | `python3 scripts/compare_wasm_hashes.py <network>` |
 | `just script-tests` | Unit tests for the Python scripts | `python3 -m unittest discover -s scripts -p 'test_*.py'` |
-| `just check` | Full local CI check suite | `just lint test bindings artifacts` |
+| `just check` | Fast CI mirror (fmt, clippy, typos, links, test); fails fast | `scripts/check.sh` |
+| `just check-full` | Full validation suite | `just lint test schema links bindings artifacts` |
 
 ## Reviewing storage and deployments
 

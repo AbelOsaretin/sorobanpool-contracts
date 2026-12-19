@@ -53,5 +53,9 @@ artifacts:
 cov:
     cargo llvm-cov --workspace --summary-only
 
+# Same checks as CI in one command: fmt, clippy, typos, link check, test. Stops at the first failure
+check:
+    scripts/check.sh
+
 # Run full validation suite (lint, build, test, schema, links, bindings, artifacts)
-check: lint test schema links bindings artifacts
+check-full: lint test schema links bindings artifacts
