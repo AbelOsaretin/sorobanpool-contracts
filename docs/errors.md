@@ -1,9 +1,16 @@
 # Error codes
 
 Generated from the `Error` enums in each contract. Codes must stay within the
-contract namespace below; `scripts/export_artifacts.py` fails on duplicates or
-out-of-range values, and `scripts/test_error_ranges.py` tests both failure
-modes.
+contract namespace below, and a code number is unique across *all* contracts
+because off-chain consumers key on the number alone. Three checks enforce this:
+
+- `scripts/export_artifacts.py` fails on duplicate or out-of-range codes.
+- `scripts/test_error_ranges.py` tests both failure modes and fails if this table
+  drifts from the `Error` enums (CI runs it).
+- `crates/sp_common/tests/error_codes.rs` fails `cargo test` on a duplicate code or
+  name, or a contract straying outside its own hundred-block.
+
+To add a code, take the next free number in the contract's range and add a row here.
 
 | Contract | Reserved range |
 |---|---:|
@@ -23,6 +30,11 @@ modes.
 | 103 | config | ParamsExceedHardCap |
 | 104 | config | AddressNotSet |
 | 105 | config | NoGuardian |
+| 106 | config | NoAdminProposal |
+| 107 | config | NotProposedAdmin |
+| 108 | config | TooManyArbiters |
+| 109 | config | TooManyAttestors |
+| 110 | config | TooManyCategories |
 | 200 | registry | AlreadyRegistered |
 | 201 | registry | NotRegistered |
 | 202 | registry | NotAttestor |
@@ -30,14 +42,13 @@ modes.
 | 204 | registry | NotAuthorizedCaller |
 | 205 | registry | InvalidLevel |
 | 206 | registry | BadStatus |
+| 207 | registry | BatchTooLarge |
 | 300 | group_buy | NotInitialised |
 | 301 | group_buy | Paused |
 | 302 | group_buy | BadTerms |
 | 303 | group_buy | CategoryNotAllowed |
 | 304 | group_buy | NotVerified |
 | 305 | group_buy | DeadlineInPast |
-| 346 | group_buy | DeadlineTooFar |
-| 349 | group_buy | ZeroPageSize |
 | 306 | group_buy | FeeTooHigh |
 | 307 | group_buy | PoolTooLarge |
 | 308 | group_buy | PoolNotFound |
@@ -78,8 +89,10 @@ modes.
 | 343 | group_buy | Overflow |
 | 344 | group_buy | NotFinal |
 | 345 | group_buy | SupplierIsParty |
+| 346 | group_buy | DeadlineTooFar |
 | 347 | group_buy | OrganizerIsSupplier |
 | 348 | group_buy | InvalidRejectReason |
+| 349 | group_buy | ZeroPageSize |
 | 400 | disputes | NotInitialised |
 | 401 | disputes | NotAParty |
 | 402 | disputes | BadClaim |
@@ -94,15 +107,20 @@ modes.
 | 411 | disputes | Overflow |
 | 412 | disputes | AlreadyDisputed |
 | 413 | disputes | TooManyOpenDisputes |
+| 414 | disputes | EvidenceClosed |
 | 500 | supplier_bond | InvalidAmount |
 | 501 | supplier_bond | InsufficientFreeBond |
 | 502 | supplier_bond | NotGroupBuy |
 | 503 | supplier_bond | NotInitialised |
 | 504 | supplier_bond | ReleaseExceedsReserved |
 | 505 | supplier_bond | Overflow |
+| 506 | supplier_bond | WithdrawCooldown |
 | 600 | reputation | NotAuthorizedCaller |
 | 601 | reputation | UnknownEvent |
 | 602 | reputation | NotInitialised |
+| 603 | reputation | InvalidCorrection |
+| 604 | reputation | CorrectionTooLarge |
+| 605 | reputation | CorrectionUnderflow |
 | 700 | smart_wallet | UnknownSigner |
 | 701 | smart_wallet | SignerExists |
 | 702 | smart_wallet | LastSigner |
