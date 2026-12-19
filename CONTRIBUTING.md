@@ -1,6 +1,7 @@
 # Contributing
 - Branches: `feat/…`, `fix/…`, `chore/…`. Conventional Commits. Squash merges.
 - Every PR must build, pass fmt/clippy/tests, update docs, and reference an issue.
+- User-visible changes add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog format).
 - No `unwrap()`/`expect()` in contract code. Never commit secrets.
 - Escrow, settlement, disputes and bond changes need two maintainer reviews.
 
@@ -61,7 +62,16 @@ A `justfile` is provided for common developer workflows. Run `just --list` to vi
 | `just artifacts` | Export errors & events JSON | `python3 scripts/export_artifacts.py` |
 | `just cov` | Run test line coverage | `cargo llvm-cov --workspace --summary-only` |
 | `cargo machete` | Fail on unused dependencies | (CI job `unused-deps`) |
+| `just footprint` | Markdown report of ledger entries written per entry point | `scripts/storage_footprint.sh` |
+| `just verify-deployment <network>` | Compare `deployments/<network>.json` wasm hashes with the chain | `python3 scripts/compare_wasm_hashes.py <network>` |
+| `just script-tests` | Unit tests for the Python scripts | `python3 -m unittest discover -s scripts -p 'test_*.py'` |
 | `just check` | Full local CI check suite | `just lint test bindings artifacts` |
+
+## Reviewing storage and deployments
+
+- **Storage footprint.** `scripts/storage_footprint.sh` runs the standard scenario and writes `target/storage-footprint.md`: per entry point, the metered read/write entry counts and the keys written. CI attaches it to each run (job summary and the `storage-footprint` artifact); diff it against `main` when a PR touches storage. Read *keys* are not exposed by the test host, only counts. A snapshot test (`crates/scenarios/tests/snapshots/group_buy_commit.md`) pins one entry point; regenerate with `UPDATE_SNAPSHOTS=1 cargo test -p scenarios footprint`.
+- **Deployment files.** `scripts/validate_deployments.py` (run in CI) checks `deployments/<network>.json` against the schema, rejects one address assigned to two contracts, and requires `network` to match the file name.
+- **Deployed code vs a build.** `scripts/compare_wasm_hashes.py <network> [--rpc-url URL] [--wasm-dir [DIR]]` fetches each contract's on-chain wasm hash over RPC and reports mismatches against the deployment file and, with `--wasm-dir`, against a local build (`scripts/build.sh` output). Run it on the tagged commit before announcing a deployment.
 
 ## Adding a new contract function
 
@@ -72,9 +82,12 @@ See **[docs/adding-a-function.md](docs/adding-a-function.md)** for the full step
 Release artifacts and checksums are automatically compiled and published by `.github/workflows/release.yml`:
 
 1. Ensure all CI checks pass on `main` and the workspace version in `Cargo.toml` is up to date.
-2. Push a version tag matching `v*` (e.g. `v0.1.0`):
+2. In `CHANGELOG.md`, move the `## [Unreleased]` entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading (leave an empty `## [Unreleased]` above it). The release body is exactly that section, so the workflow fails on a tag with no matching or an empty section. Preview it with `python3 scripts/release_notes.py vX.Y.Z`.
+3. Push a version tag matching `v*` (e.g. `v0.1.0`):
    ```bash
    git tag v0.1.0
    git push origin v0.1.0
    ```
-3. The release workflow builds all contract WASMs via `scripts/build.sh`, exports `errors.json` and `events.json`, generates a comprehensive `SHA256SUMS` manifest, and creates a tagged GitHub Release with automated changelog notes.
+4. The release workflow builds all contract WASMs via `scripts/build.sh`, exports `errors.json` and `events.json`, generates a comprehensive `SHA256SUMS` manifest, and creates a tagged GitHub Release whose notes are the matching `CHANGELOG.md` section.
+
+To dry-run the workflow without publishing, trigger **release** manually from the Actions tab (`workflow_dispatch`) with a tag name. It extracts the notes, builds, and uploads the assets and `release-notes.md` as a `release-dry-run` artifact instead of creating a release.

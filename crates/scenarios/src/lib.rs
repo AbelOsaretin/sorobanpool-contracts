@@ -1,4 +1,6 @@
 //! Test harness wiring all SorobanPool contracts together with a real USDC token.
+pub mod footprint;
+
 use config::{Config, ConfigClient};
 use disputes::{Disputes, DisputesClient};
 use group_buy::{GroupBuy, GroupBuyClient};
