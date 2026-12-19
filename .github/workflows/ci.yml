@@ -8,6 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # base branch history for the events.json removal warning
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.98.1
@@ -32,6 +34,8 @@ jobs:
           stellar --version
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: clippy pedantic on sp_common (lint set and exceptions live in crates/sp_common/src/lib.rs)
+        run: cargo clippy -p sp_common --lib --tests -- -D warnings
       - run: cargo test --workspace   # includes the pricing-vectors staleness check
       - name: run examples walkthrough
         run: cargo run -p examples
@@ -49,6 +53,13 @@ jobs:
 
       - name: Check integrator guide covers public functions
         run: python3 scripts/check_integrator_coverage.py
+      - name: script unit tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: docs/errors.md and docs/events.md match the artifacts
+        run: |
+          base=()
+          if [ -n "${{ github.base_ref }}" ]; then base=(--base-ref "origin/${{ github.base_ref }}"); fi
+          python3 scripts/export_artifacts.py --check "${base[@]}"
       - name: export errors.json / events.json
         run: python3 scripts/export_artifacts.py
       - name: storage footprint report

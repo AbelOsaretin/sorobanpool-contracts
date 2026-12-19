@@ -76,7 +76,7 @@ pub fn try_mul_div_floor(a: i128, b: i128, c: i128) -> Result<i128, MathError> {
 
 /// `amount * bp / 10_000` rounded down. Rejects a negative `amount`.
 pub fn try_bp_of(amount: i128, bp: u32) -> Result<i128, MathError> {
-    try_mul_div_floor(amount, bp as i128, BPS_DENOMINATOR as i128)
+    try_mul_div_floor(amount, i128::from(bp), i128::from(BPS_DENOMINATOR))
 }
 
 /// Supplier share after a `fee_bp` cut, rounded down. Rejects a negative
@@ -87,8 +87,8 @@ pub fn try_round_supplier_payable(amount: i128, fee_bp: u32) -> Result<i128, Mat
     }
     try_mul_div_floor(
         amount,
-        (BPS_DENOMINATOR - fee_bp) as i128,
-        BPS_DENOMINATOR as i128,
+        i128::from(BPS_DENOMINATOR - fee_bp),
+        i128::from(BPS_DENOMINATOR),
     )
 }
 
@@ -137,9 +137,9 @@ pub fn cumulative_alloc(cum_before: u32, units: u32, received: u32, total: u32) 
     if total == 0 {
         return None;
     }
-    let after = (cum_before as u64).checked_add(units as u64)?;
-    let hi = after.checked_mul(received as u64)? / total as u64;
-    let lo = (cum_before as u64).checked_mul(received as u64)? / total as u64;
+    let after = u64::from(cum_before).checked_add(u64::from(units))?;
+    let hi = after.checked_mul(u64::from(received))? / u64::from(total);
+    let lo = u64::from(cum_before).checked_mul(u64::from(received))? / u64::from(total);
     u32::try_from(hi.checked_sub(lo)?).ok()
 }
 
@@ -532,14 +532,14 @@ mod test {
                 for &plat_bp in &platform_fees {
                     for &org_bp in &organizer_fees {
                         row_count += 1;
-                        let gross = (u as i128) * price;
+                        let gross = i128::from(u) * price;
                         let total_fee_bp = plat_bp + org_bp;
                         let supplier = round_supplier_payable(gross, total_fee_bp).unwrap();
                         let plat = bp_of(gross, plat_bp).unwrap();
                         let org = bp_of(gross, org_bp).unwrap();
 
                         let ceiling_p = price + (price / 10).max(1);
-                        let total_paid = (u as i128) * ceiling_p;
+                        let total_paid = i128::from(u) * ceiling_p;
                         let refunds = round_member_refund(total_paid, gross).unwrap();
                         let dust = gross - (supplier + plat + org);
 
@@ -554,9 +554,9 @@ mod test {
                         );
 
                         // Rounding favours members: no component is off by more than 1 stroop in member's disfavour
-                        assert!(supplier <= (gross * (10_000 - total_fee_bp) as i128) / 10_000);
-                        assert!(plat <= (gross * plat_bp as i128) / 10_000);
-                        assert!(org <= (gross * org_bp as i128) / 10_000);
+                        assert!(supplier <= (gross * i128::from(10_000 - total_fee_bp)) / 10_000);
+                        assert!(plat <= (gross * i128::from(plat_bp)) / 10_000);
+                        assert!(org <= (gross * i128::from(org_bp)) / 10_000);
                         assert_eq!(refunds, total_paid - gross);
                     }
                 }

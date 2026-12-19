@@ -159,11 +159,11 @@ mod tests {
                 }
             }
         }
-        artifact_events.sort();
+        artifact_events.sort_unstable();
         artifact_events.dedup();
 
         let mut const_events = ALL_EVENTS.to_vec();
-        const_events.sort();
+        const_events.sort_unstable();
         const_events.dedup();
 
         assert_eq!(

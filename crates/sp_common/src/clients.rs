@@ -86,6 +86,8 @@ mod test {
                 .set(&symbol_short!("caller"), &registered);
         }
 
+        // `#[contractimpl]` re-reads the argument in generated code, which trips the lint.
+        #[allow(clippy::used_underscore_binding)]
         pub fn get_address(env: Env, _key: Symbol) -> Address {
             env.storage()
                 .instance()

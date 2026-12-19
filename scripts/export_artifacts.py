@@ -3,12 +3,19 @@
 bindings/errors.ts (TypeScript error code constants and types), and bindings/events.ts
 (TypeScript event payload interfaces).
 Consumed by the frontend error map, SDK consumers, and backend indexer fixtures."""
-import glob, json, os, re, subprocess
+import glob, json, os, re, subprocess, sys
 from error_ranges import validate_error_ranges
+import docs_sync
+
+# --check: verify committed docs/artifacts are up to date without writing anything (CI).
+# --base-ref REF: also warn about events removed relative to artifacts/events.json at REF.
+CHECK = "--check" in sys.argv
+BASE_REF = sys.argv[sys.argv.index("--base-ref") + 1] if "--base-ref" in sys.argv else None
 
 root = os.path.join(os.path.dirname(__file__), "..")
-os.makedirs(os.path.join(root, "artifacts"), exist_ok=True)
-os.makedirs(os.path.join(root, "bindings"), exist_ok=True)
+if not CHECK:
+    os.makedirs(os.path.join(root, "artifacts"), exist_ok=True)
+    os.makedirs(os.path.join(root, "bindings"), exist_ok=True)
 
 def get_contracts_version() -> str:
     """Returns the git short sha or workspace version from Cargo.toml."""
@@ -54,14 +61,20 @@ errors_payload = {
     "contractsVersion": contracts_version,
     "errors": errors,
 }
-json.dump(errors_payload, open(os.path.join(root, "artifacts/errors.json"), "w"), indent=2)
+errors_md_path = os.path.join(root, "docs/errors.md")
+errors_md = open(errors_md_path).read()
+if CHECK:
+    drift = docs_sync.check_errors_doc(errors_md, errors)
+    if drift:
+        raise SystemExit("docs/errors.md is out of date with the Error enums / artifacts/errors.json:\n  "
+                         + "\n  ".join(drift) + f"\nTo fix: {docs_sync.FIX_HINT}.")
+else:
+    json.dump(errors_payload, open(os.path.join(root, "artifacts/errors.json"), "w"), indent=2)
+    new_md = docs_sync.replace_errors_table(errors_md, errors)
+    if new_md != errors_md:
+        open(errors_md_path, "w").write(new_md)
 
-events = []
-for line in open(os.path.join(root, "docs/events.md")):
-    cells = [c.strip().strip("`") for c in line.strip().strip("|").split("|")]
-    if len(cells) == 4 and cells[0] not in ("Contract", "---") and not cells[0].startswith("-"):
-        for sym in re.split(r"`? / `?", cells[1]):
-            events.append({"contract": cells[0], "event": sym.strip("` "), "key": cells[2].replace("`", ""), "data": cells[3].replace("`", "")})
+events = docs_sync.parse_events_table(open(os.path.join(root, "docs/events.md")).read())
 
 def emitted_from_source():
     """(contract_symbol, event_symbol) pairs the contracts really emit, parsed from emit(env, C, <event>, ...) calls."""
@@ -124,7 +137,30 @@ events_payload = {
     "contractsVersion": contracts_version,
     "events": events,
 }
-json.dump(events_payload, open(os.path.join(root, "artifacts/events.json"), "w"), indent=2)
+events_json_path = os.path.join(root, "artifacts/events.json")
+
+def events_at_ref(ref):
+    try:
+        out = subprocess.check_output(["git", "show", f"{ref}:artifacts/events.json"], cwd=root, stderr=subprocess.DEVNULL)
+        return json.loads(out)["events"]
+    except Exception:
+        return None
+
+if BASE_REF:
+    base = events_at_ref(BASE_REF)
+    for c, e in (docs_sync.removed_events(base, events) if base is not None else []):
+        # Indexers key on (contract, event); see the changelog policy in docs/events.md.
+        print(f"::warning file=docs/events.md::event {c}.{e} was removed relative to {BASE_REF}; "
+              "this breaks indexers. Only additive changes are allowed after mainnet (see Changelog in docs/events.md).")
+
+if CHECK:
+    drift = docs_sync.check_events_doc(events, json.load(open(events_json_path))["events"])
+    if drift:
+        raise SystemExit("artifacts/events.json is out of date with docs/events.md:\n  "
+                         + "\n  ".join(drift) + f"\nTo fix: {docs_sync.FIX_HINT}.")
+    print(f"docs/errors.md and docs/events.md are up to date ({len(errors)} errors, {len(events)} events)")
+    raise SystemExit(0)
+json.dump(events_payload, open(events_json_path, "w"), indent=2)
 
 # --- Generate bindings/errors.ts ---
 def pascal(s):

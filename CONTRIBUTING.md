@@ -67,7 +67,8 @@ A `justfile` is provided for common developer workflows. Run `just --list` to vi
 | `just build` | Build contracts & workspace | `cargo build --workspace` && `stellar contract build` |
 | `just test` | Run all workspace tests | `cargo test --workspace` |
 | `just bindings` | Regenerate TypeScript bindings | `scripts/bindings.sh` |
-| `just artifacts` | Export errors & events JSON | `python3 scripts/export_artifacts.py` |
+| `just artifacts` | Export errors & events JSON (also regenerates the table in `docs/errors.md`) | `python3 scripts/export_artifacts.py` |
+| `just docs-check` | Fail if `docs/errors.md` / `docs/events.md` are out of date | `python3 scripts/export_artifacts.py --check` |
 | `just cov` | Run test line coverage | `cargo llvm-cov --workspace --summary-only` |
 | `cargo machete` | Fail on unused dependencies | (CI job `unused-deps`) |
 | `just footprint` | Markdown report of ledger entries written per entry point | `scripts/storage_footprint.sh` |

@@ -81,7 +81,7 @@ pub struct Pool {
     pub frozen_amount: i128,
     /// Dispute outcomes already earmarked for members (pre-settlement).
     pub diverted: i128,
-    /// Extra refund shared pro-rata among all members (RefundPool outcome).
+    /// Extra refund shared pro-rata among all members (`RefundPool` outcome).
     pub extra_refund_pool: i128,
     pub advance_paid: i128,
     /// Whether supplier advances were enabled when this pool was created.
@@ -100,7 +100,7 @@ pub struct Pool {
     pub owed_total: i128,
     pub refunds_paid: i128,
     pub state: PoolState,
-    /// Tier indices that have already emitted tier_up events (for idempotency).
+    /// Tier indices that have already emitted `tier_up` events (for idempotency).
     pub emitted_tiers: Vec<u32>,
 }
 
