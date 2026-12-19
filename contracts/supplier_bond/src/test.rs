@@ -8,6 +8,7 @@ struct Ctx {
     gb: Address,
     usdc: token::Client<'static>,
     cfg: ConfigClient<'static>,
+    admin: Address,
     supplier: Address,
 }
 
@@ -29,6 +30,7 @@ fn setup() -> Ctx {
         usdc: token::Client::new(&env, &sac.address()),
         cfg,
         env,
+        admin,
         gb,
         supplier,
     }
@@ -233,4 +235,96 @@ fn repeated_odd_slashes_sum_to_the_amount_taken() {
     assert_eq!(c.usdc.balance(&c.gb), 1_000);
     assert_eq!(c.usdc.balance(&c.bond.address), 0);
     assert_eq!(c.bond.bond_of(&c.supplier), (0, 0));
+/// Every balance a rejected call could have moved: supplier wallet, the bond contract's wallet and the bond record.
+fn snapshot(c: &Ctx) -> (i128, i128, (i128, i128)) {
+    (
+        c.usdc.balance(&c.supplier),
+        c.usdc.balance(&c.bond.address),
+        c.bond.bond_of(&c.supplier),
+    )
+}
+
+#[test]
+fn non_positive_amounts_never_reach_the_token() {
+    let c = setup();
+    c.bond.deposit(&c.supplier, &400);
+    let before = snapshot(&c);
+    let events_before = c.env.events().all().events().len();
+    for amount in [0, -1, -400, i128::MIN] {
+        assert_eq!(
+            c.bond.try_deposit(&c.supplier, &amount),
+            Err(Ok(Error::InvalidAmount.into())),
+            "deposit {amount}"
+        );
+        assert_eq!(
+            c.bond.try_withdraw(&c.supplier, &amount),
+            Err(Ok(Error::InvalidAmount.into())),
+            "withdraw {amount}"
+        );
+    }
+    // No transfer happened: both wallets and the bond record are untouched, and no event was emitted.
+    assert_eq!(snapshot(&c), before);
+    assert_eq!(c.env.events().all().events().len(), events_before);
+}
+
+#[test]
+fn slash_is_restricted_to_the_group_buy_that_executes_dispute_outcomes() {
+    let c = setup();
+    c.bond.deposit(&c.supplier, &300);
+    let disputes = Address::generate(&c.env);
+    c.cfg.set_address(&keys::DISPUTES, &disputes);
+    let stranger = Address::generate(&c.env);
+    let before = snapshot(&c);
+
+    // Caller matrix: the admin, the supplier, the disputes contract itself and a stranger are all refused.
+    for (who, caller) in [
+        ("admin", &c.admin),
+        ("supplier", &c.supplier),
+        ("disputes", &disputes),
+        ("stranger", &stranger),
+    ] {
+        assert_eq!(
+            c.bond.try_slash(caller, &c.supplier, &100),
+            Err(Ok(Error::NotGroupBuy.into())),
+            "{who} must not slash"
+        );
+    }
+    assert_eq!(snapshot(&c), before);
+    assert_eq!(c.usdc.balance(&c.admin), 0);
+
+    // group_buy (which only slashes after the disputes contract resolves) succeeds and is paid.
+    assert_eq!(c.bond.slash(&c.gb, &c.supplier, &100), 100);
+    assert_eq!(c.usdc.balance(&c.gb), 100);
+    assert_eq!(c.bond.bond_of(&c.supplier), (200, 0));
+}
+
+#[test]
+fn withdraw_is_capped_at_the_free_balance_while_funds_are_reserved() {
+    let c = setup();
+    c.bond.deposit(&c.supplier, &500);
+    c.bond.reserve_for_advance(&c.gb, &c.supplier, &200);
+    // free = 500 - 200 = 300
+    let before = snapshot(&c);
+
+    for over in [301, 500, 1_000] {
+        assert_eq!(
+            c.bond.try_withdraw(&c.supplier, &over),
+            Err(Ok(Error::InsufficientFreeBond.into())),
+            "withdraw {over}"
+        );
+    }
+    assert_eq!(snapshot(&c), before);
+
+    // Exactly the free balance succeeds and leaves the reserved amount untouched.
+    c.bond.withdraw(&c.supplier, &300);
+    assert_eq!(c.bond.bond_of(&c.supplier), (200, 200));
+    assert_eq!(c.usdc.balance(&c.supplier), 1_000 - 500 + 300);
+    assert_eq!(c.usdc.balance(&c.bond.address), 200);
+
+    // Nothing free is left, so even one unit is refused and the reservation still stands.
+    assert_eq!(
+        c.bond.try_withdraw(&c.supplier, &1),
+        Err(Ok(Error::InsufficientFreeBond.into()))
+    );
+    assert_eq!(c.bond.bond_of(&c.supplier), (200, 200));
 }
